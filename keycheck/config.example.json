@@ -1,0 +1,14 @@
+{
+  "api_key": "",
+  "chain": "ethereum",
+  "base_url": "",
+  "rps": 5.0,
+  "min_balance_eth": 0.0,
+  "threads": 4,
+  "max_retries": 5,
+  "bip39_passphrase": "",
+  "derivation_path": "m/44'/60'/0'/0/0",
+  "bip39_wordlist": "bip39-english.txt",
+  "processed_file": "processed.txt",
+  "hits_file": "hits.tsv"
+}
