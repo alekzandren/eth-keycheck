@@ -4,9 +4,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
-#include <array>
+#include <chrono>
 #include <cstdlib>
-#include <sstream>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -21,6 +20,13 @@ std::size_t write_callback(char* data, std::size_t size, std::size_t count, void
   const std::size_t total = size * count;
   static_cast<std::string*>(userdata)->append(data, total);
   return total;
+}
+
+std::uint8_t hex_nibble(char c) noexcept {
+  if (c >= '0' && c <= '9') return static_cast<std::uint8_t>(c - '0');
+  if (c >= 'a' && c <= 'f') return static_cast<std::uint8_t>(c - 'a' + 10);
+  if (c >= 'A' && c <= 'F') return static_cast<std::uint8_t>(c - 'A' + 10);
+  return 0;
 }
 
 struct EasyHandle {
@@ -94,25 +100,21 @@ std::string BalanceClient::wei_hex_to_decimal(std::string_view hex) {
   if (hex.size() >= 2 && hex[0] == '0' && (hex[1] == 'x' || hex[1] == 'X')) {
     hex.remove_prefix(2);
   }
+  if (hex.empty()) {
+    return "0";
+  }
+
+  std::string padded;
+  if (hex.size() % 2 != 0) {
+    padded.push_back('0');
+  }
+  padded.append(hex);
 
   std::vector<std::uint8_t> bytes;
-  bytes.reserve(hex.size() / 2 + 1);
-  if (hex.size() % 2 != 0) {
-    bytes.push_back(0);
-  }
-  for (std::size_t i = 0; i < hex.size(); i += 2) {
-    const std::size_t offset = (hex.size() % 2 != 0 && i == 0) ? 1 : 0;
-    auto nibble = [](char c) -> std::uint8_t {
-      if (c >= '0' && c <= '9') return static_cast<std::uint8_t>(c - '0');
-      if (c >= 'a' && c <= 'f') return static_cast<std::uint8_t>(c - 'a' + 10);
-      if (c >= 'A' && c <= 'F') return static_cast<std::uint8_t>(c - 'A' + 10);
-      return 0;
-    };
-    if (offset == 1 && i == 0) {
-      bytes.push_back(nibble(hex[0]));
-      continue;
-    }
-    bytes.push_back(static_cast<std::uint8_t>((nibble(hex[i]) << 4) | nibble(hex[i + 1])));
+  bytes.reserve(padded.size() / 2);
+  for (std::size_t i = 0; i < padded.size(); i += 2) {
+    bytes.push_back(static_cast<std::uint8_t>((hex_nibble(padded[i]) << 4) |
+                                              hex_nibble(padded[i + 1])));
   }
 
   std::vector<std::uint8_t> decimal{0};
