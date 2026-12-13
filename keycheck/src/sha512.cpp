@@ -1,6 +1,7 @@
 #include "keycheck/sha512.hpp"
 
 #include <cstring>
+#include <vector>
 
 namespace keycheck {
 
@@ -171,41 +172,26 @@ void hmac_sha512(const std::uint8_t* key, std::size_t key_size,
 void pbkdf2_hmac_sha512(const std::uint8_t* password, std::size_t password_size,
                         const std::uint8_t* salt, std::size_t salt_size,
                         std::uint32_t iterations, std::uint8_t out[64]) noexcept {
-  std::array<std::uint8_t, 64> u{};
-  std::array<std::uint8_t, 64> accumulator{};
-
-  std::array<std::uint8_t, 4> block_index{0x00U, 0x00U, 0x00U, 0x01U};
-  {
-    Sha512 salt_hasher; // используется только для вычисления длины, чтобы не аллоцировать
-    (void)salt_hasher;
-  }
-
-  std::array<std::uint8_t, 64> buffer{};
-  // U1 = HMAC(password, salt || INT_32_BE(1)) — считаем в два прохода через временный буфер соли.
-  Sha512 salt_hasher;
-  salt_hasher.update(salt, salt_size);
-  salt_hasher.update(block_index.data(), block_index.size());
-  (void)buffer;
-
-  // Пересчёт соли с конкатенацией: собираем во временный массив.
-  std::array<std::uint8_t, 1> dummy{};
-  (void)dummy;
-
-  // Реализация через промежуточный буфер соли произвольной длины.
   std::vector<std::uint8_t> salted;
   salted.reserve(salt_size + 4);
-  salted.insert(salted.end(), salt, salt + salt_size);
-  salted.insert(salted.end(), block_index.begin(), block_index.end());
+  if (salt_size > 0) {
+    salted.insert(salted.end(), salt, salt + salt_size);
+  }
+  salted.push_back(0x00U);
+  salted.push_back(0x00U);
+  salted.push_back(0x00U);
+  salted.push_back(0x01U);
 
+  std::array<std::uint8_t, 64> u{};
   hmac_sha512(password, password_size, salted.data(), salted.size(), u.data());
-  accumulator = u;
+  std::array<std::uint8_t, 64> accumulator = u;
 
   for (std::uint32_t round = 1; round < iterations; ++round) {
     std::array<std::uint8_t, 64> next{};
     hmac_sha512(password, password_size, u.data(), u.size(), next.data());
     u = next;
     for (std::size_t i = 0; i < accumulator.size(); ++i) {
-      accumulator[i] ^= u[i];
+      accumulator[i] = static_cast<std::uint8_t>(accumulator[i] ^ u[i]);
     }
   }
 
