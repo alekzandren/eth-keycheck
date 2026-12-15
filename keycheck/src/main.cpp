@@ -4,7 +4,6 @@
 #include <fstream>
 #include <iostream>
 #include <optional>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -15,34 +14,21 @@
 #include "keycheck/bip39.hpp"
 #include "keycheck/config.hpp"
 #include "keycheck/derive.hpp"
-#include "keycheck/extractor.hpp"
 #include "keycheck/hex.hpp"
 #include "keycheck/pipeline.hpp"
 #include "keycheck/rate_limiter.hpp"
+#include "keycheck/scanner.hpp"
 #include "keycheck/storage.hpp"
 #include "keycheck/util.hpp"
 
 namespace {
 
-std::string read_file(const std::filesystem::path& path) {
-  std::ifstream input(path, std::ios::binary);
-  if (!input) {
-    throw std::runtime_error("cannot open input file: " + path.string());
-  }
-  std::ostringstream buffer;
-  buffer << input.rdbuf();
-  if (input.bad()) {
-    throw std::runtime_error("error while reading input file: " + path.string());
-  }
-  return std::move(buffer).str();
-}
-
 void print_usage() {
   std::cerr << "usage: keycheck <dump.txt> [config.json]\n"
                "\n"
-               "Reads private keys and BIP39 mnemonics from a text dump, derives\n"
-               "Ethereum addresses and prints the ones with a positive balance.\n"
-               "Hits go to hits.tsv, already checked addresses to processed.txt.\n";
+               "Streams a text dump, extracts private keys and BIP39 mnemonics,\n"
+               "derives addresses locally and reports the ones with a balance.\n"
+               "Hits go to hits.tsv, checked addresses to processed.txt.\n";
 }
 
 std::vector<std::string> resolve_mnemonics(const std::vector<std::string>& mnemonics,
@@ -53,7 +39,13 @@ std::vector<std::string> resolve_mnemonics(const std::vector<std::string>& mnemo
     return keys;
   }
 
-  const keycheck::WordList wordlist = keycheck::WordList::load(config.wordlist_path);
+  keycheck::WordList wordlist;
+  try {
+    wordlist = keycheck::WordList::load(config.wordlist_path);
+  } catch (const std::exception& error) {
+    std::cerr << "[warn] " << error.what() << "; mnemonics skipped\n";
+    return keys;
+  }
 
   for (const auto& mnemonic : mnemonics) {
     const std::vector<std::string> words = keycheck::split_words(mnemonic);
@@ -102,10 +94,19 @@ int main(int argc, char** argv) {
     const std::filesystem::path config_path = (argc > 2) ? argv[2] : "config.json";
 
     const keycheck::Config config = keycheck::load_config(config_path);
-    const std::string text = read_file(input_path);
+
+    std::ifstream input_stream(input_path, std::ios::binary);
+    if (!input_stream) {
+      throw std::runtime_error("cannot open input file: " + input_path.string());
+    }
 
     keycheck::Deriver deriver;
-    keycheck::Extraction extraction = keycheck::extract(text);
+
+    std::cerr << "[info] scanning " << input_path.string() << '\n';
+    keycheck::Extraction extraction = keycheck::scan_stream(input_stream);
+    if (input_stream.bad()) {
+      throw std::runtime_error("error while reading input file: " + input_path.string());
+    }
     std::cerr << "[info] candidates: " << extraction.keys.size() << " keys, "
               << extraction.mnemonics.size() << " mnemonics\n";
 
@@ -113,7 +114,8 @@ int main(int argc, char** argv) {
     const std::vector<std::string> derived =
         resolve_mnemonics(extraction.mnemonics, config, deriver);
     keys.insert(keys.end(), derived.begin(), derived.end());
-    std::cerr << "[info] total keys after mnemonic derivation: " << keys.size() << '\n';
+    std::cerr << "[info] chain=" << config.chain
+              << " total keys after mnemonic derivation: " << keys.size() << '\n';
 
     if (keys.empty()) {
       std::cerr << "[info] nothing to check\n";
@@ -125,7 +127,7 @@ int main(int argc, char** argv) {
     keycheck::BalanceClient client(config, limiter);
     keycheck::ProcessedStore processed(config.processed_path);
     keycheck::HitWriter writer(config.hits_path);
-    std::cerr << "[info] already processed addresses: " << processed.size() << '\n';
+    std::cerr << "[info] processed entries for all chains: " << processed.size() << '\n';
 
     keycheck::Pipeline pipeline(config, deriver, client, processed, writer);
     pipeline.run(keys);
