@@ -101,22 +101,22 @@ FetchContent_Declare(googletest
   GIT_TAG v1.15.2
   GIT_SHALLOW TRUE)
 
-# ---------- Официальный словарь BIP39 ----------
+# ---------- Official BIP39 wordlist ----------
 FetchContent_Declare(bip39_words
-  URL https://raw.githubusercontent.com/bitcoin/bips/master/bip39/english.txt
-  DOWNLOAD_NO_EXTRACT TRUE)
+        URL https://raw.githubusercontent.com/bitcoin/bips/master/bip-0039/english.txt
+        DOWNLOAD_NO_EXTRACT TRUE)
 
 FetchContent_MakeAvailable(secp256k1 curl nlohmann_json googletest bip39_words)
 
 set(KEYCHECK_WORDLIST_FILE "${bip39_words_SOURCE_DIR}/english.txt")
 if(NOT EXISTS "${KEYCHECK_WORDLIST_FILE}")
-  message(FATAL_ERROR
-    "BIP39 wordlist not found at ${KEYCHECK_WORDLIST_FILE}.\n"
-    "Download english.txt from https://github.com/bitcoin/bips/blob/master/bip39/english.txt\n"
-    "and set -DFETCHCONTENT_SOURCE_DIR_BIP39_WORDS=<dir-with-english.txt>")
+    message(FATAL_ERROR
+            "BIP39 wordlist not found at ${KEYCHECK_WORDLIST_FILE}.\n"
+            "Download english.txt from https://github.com/bitcoin/bips/blob/master/bip-0039/english.txt\n"
+            "and set -DFETCHCONTENT_SOURCE_DIR_BIP39_WORDS=<dir-with-english.txt>")
 endif()
 
-# ---------- Ядро ----------
+# ---------- Core ----------
 add_library(keycheck_core STATIC
   src/balance_client.cpp
   src/bip32.cpp
