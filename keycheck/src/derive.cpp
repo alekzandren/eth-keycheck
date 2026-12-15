@@ -24,7 +24,9 @@ Deriver::Deriver() {
   for (std::size_t i = 0; i < seed.size(); ++i) {
     seed[i] = static_cast<std::uint8_t>((i * 7U + 13U) & 0xFFU);
   }
-  (void)secp256k1_context_randomize(context_.get(), seed.data());
+  if (secp256k1_context_randomize(context_.get(), seed.data()) != 1) {
+    throw std::runtime_error("secp256k1_context_randomize failed");
+  }
 }
 
 std::optional<std::array<std::uint8_t, 32>> parse_private_key(std::string_view hex) {
