@@ -6,13 +6,32 @@
 
 namespace keycheck {
 
+namespace {
+constexpr std::string_view kLegacyChain = "ethereum";
+}
+
+std::string ProcessedStore::compose(std::string_view chain, std::string_view lower_address) {
+  std::string key;
+  key.reserve(chain.size() + lower_address.size() + 1);
+  key.append(chain);
+  key.push_back('\t');
+  key.append(lower_address);
+  return key;
+}
+
 ProcessedStore::ProcessedStore(const std::filesystem::path& path) {
   std::ifstream input(path);
   if (input) {
     std::string line;
     while (std::getline(input, line)) {
       const std::string normalized = to_lower(trim(line));
-      if (!normalized.empty()) {
+      if (normalized.empty()) {
+        continue;
+      }
+      const std::size_t tab = normalized.find('\t');
+      if (tab == std::string::npos) {
+        seen_.insert(compose(kLegacyChain, normalized));
+      } else {
         seen_.insert(normalized);
       }
     }
@@ -24,18 +43,19 @@ ProcessedStore::ProcessedStore(const std::filesystem::path& path) {
   }
 }
 
-bool ProcessedStore::contains(std::string_view lower_address) {
+bool ProcessedStore::contains(std::string_view chain, std::string_view lower_address) {
+  const std::string key = compose(chain, lower_address);
   const std::lock_guard lock(mutex_);
-  return seen_.find(std::string(lower_address)) != seen_.end();
+  return seen_.find(key) != seen_.end();
 }
 
-void ProcessedStore::mark(std::string_view lower_address) {
+void ProcessedStore::mark(std::string_view chain, std::string_view lower_address) {
+  const std::string key = compose(chain, lower_address);
   const std::lock_guard lock(mutex_);
-  const std::string address(lower_address);
-  if (!seen_.insert(address).second) {
+  if (!seen_.insert(key).second) {
     return;
   }
-  sink_ << address << '\n';
+  sink_ << key << '\n';
   sink_.flush();
 }
 
