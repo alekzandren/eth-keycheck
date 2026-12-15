@@ -3,7 +3,6 @@
 #include "keycheck/hex.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <condition_variable>
 #include <iostream>
 #include <thread>
@@ -98,7 +97,7 @@ void Pipeline::process(const std::string& key) {
     }
   }
 
-  if (processed_.contains(address->lower)) {
+  if (processed_.contains(config_.chain, address->lower)) {
     stats_.skipped.fetch_add(1, std::memory_order_relaxed);
     return;
   }
@@ -111,7 +110,7 @@ void Pipeline::process(const std::string& key) {
     return;
   }
 
-  processed_.mark(address->lower);
+  processed_.mark(config_.chain, address->lower);
 
   if (response.eth > 0.0L && response.eth >= config_.min_balance_eth) {
     stats_.hits.fetch_add(1, std::memory_order_relaxed);
