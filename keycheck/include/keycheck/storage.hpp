@@ -10,33 +10,35 @@
 
 namespace keycheck {
 
-    class ProcessedStore {
-    public:
-        explicit ProcessedStore(const std::filesystem::path& path);
-        ProcessedStore(const ProcessedStore&) = delete;
-        ProcessedStore& operator=(const ProcessedStore&) = delete;
+class ProcessedStore {
+public:
+  explicit ProcessedStore(const std::filesystem::path& path);
+  ProcessedStore(const ProcessedStore&) = delete;
+  ProcessedStore& operator=(const ProcessedStore&) = delete;
 
-        bool contains(std::string_view lower_address);
-        void mark(std::string_view lower_address);
-        std::size_t size() const;
+  bool contains(std::string_view chain, std::string_view lower_address);
+  void mark(std::string_view chain, std::string_view lower_address);
+  std::size_t size() const;
 
-    private:
-        mutable std::mutex mutex_;
-        std::unordered_set<std::string> seen_;
-        std::ofstream sink_;
-    };
+private:
+  static std::string compose(std::string_view chain, std::string_view lower_address);
 
-    class HitWriter {
-    public:
-        explicit HitWriter(const std::filesystem::path& path);
-        HitWriter(const HitWriter&) = delete;
-        HitWriter& operator=(const HitWriter&) = delete;
+  mutable std::mutex mutex_;
+  std::unordered_set<std::string> seen_;
+  std::ofstream sink_;
+};
 
-        void write(std::string_view address, std::string_view balance_eth, std::string_view key);
+class HitWriter {
+public:
+  explicit HitWriter(const std::filesystem::path& path);
+  HitWriter(const HitWriter&) = delete;
+  HitWriter& operator=(const HitWriter&) = delete;
 
-    private:
-        std::mutex mutex_;
-        std::ofstream sink_;
-    };
+  void write(std::string_view address, std::string_view balance_eth, std::string_view key);
+
+private:
+  std::mutex mutex_;
+  std::ofstream sink_;
+};
 
 } // namespace keycheck
