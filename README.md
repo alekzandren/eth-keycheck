@@ -202,4 +202,4 @@ if the key is not yours, treat any balance as unclaimed until you can move it.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENCE](LICENCE).
