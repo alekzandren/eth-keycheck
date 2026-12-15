@@ -41,7 +41,7 @@ Requires CMake ≥ 3.24 and a C++20 toolchain. All dependencies are fetched at c
 time; there is nothing to install by hand.
 
 ```bash
-git clone https://github.com/YOURNAME/eth-keycheck.git
+git clone https://github.com/alekzandren/eth-keycheck.git
 cd eth-keycheck
 cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build -j
