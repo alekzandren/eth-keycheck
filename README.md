@@ -12,13 +12,15 @@ addresses locally, and reports the ones that currently hold a balance.
 
 Paste dumps from old notes, chat exports, config backups and password managers into a file.
 `eth-keycheck` pulls out anything that looks like a 32-byte key or a seed phrase, turns it
-into an address with libsecp256k1, and asks an EVM node for the balance. Addresses that were
-already checked are remembered, so re-running over the same dump costs almost nothing.
+into an address with libsecp256k1, and asks an EVM node for the balance. Addresses already
+checked on that chain are remembered, so re-running over the same dump costs almost nothing.
 
 Everything that touches a private key runs offline. Only addresses leave the machine.
 
 ## Features
 
+- Streams the input in fixed-size chunks: constant memory, no regex backtracking, no
+  whole-file load, so dump size is not a constraint
 - Extracts 64-hex keys (with or without `0x`) sitting next to `private_key`, `secret`,
   `pk`, `mnemonic` and similar markers, separated by `=` or `:`
 - Extracts BIP39 mnemonics and derives `m/44'/60'/0'/0/0` (PBKDF2-HMAC-SHA512, 2048 rounds,
@@ -27,7 +29,8 @@ Everything that touches a private key runs offline. Only addresses leave the mac
 - Deduplicates by key **and** by address, so one wallet appearing five times costs one request
 - Global rate limiter shared across all worker threads
 - Exponential backoff with jitter on `429` and `5xx`
-- Resumable: `processed.txt` is loaded on start and skipped on the next run
+- Resumable per chain: `processed.txt` stores `chain<TAB>address`, so the same key is
+  re-checked on a different chain
 - Worker pool, size from config (default 4)
 - Chain-agnostic through config: Ethereum, BSC, Polygon, or any JSON-RPC endpoint
 - Results to `stdout`, logs to `stderr`, so `> hits.tsv` just works
@@ -58,7 +61,10 @@ cp config.example.json config.json
 ./build/keycheck dump.txt config.json > hits.tsv 2> run.log
 ```
 
-Input is free-form text — the extractor does not care about structure:
+The dump is never loaded whole — it is read in 1 MiB chunks, so a 500 MB file costs the
+same memory as a 5 KB one.
+
+Input is free-form text; the scanner does not care about structure:
 
 ```
 === notes/old.txt ===
@@ -90,7 +96,7 @@ Comments are allowed.
 | `bip39_passphrase` | string | `""` | Optional BIP39 passphrase |
 | `derivation_path` | string | `m/44'/60'/0'/0/0` | Override the derivation path |
 | `bip39_wordlist` | path | `bip39-english.txt` | English wordlist is staged next to the binary |
-| `processed_file` | path | `processed.txt` | Checked addresses, one per line |
+| `processed_file` | path | `processed.txt` | Checked `chain<TAB>address` pairs |
 | `hits_file` | path | `hits.tsv` | Appended hits |
 
 The API key is never hardcoded and never appears in the log output.
@@ -98,9 +104,9 @@ The API key is never hardcoded and never appears in the log output.
 ## How it works
 
 ```
-dump.txt
+dump.txt (streamed, 1 MiB chunks, 96-byte context window)
    │
-   ├─ extractor ──── keys, mnemonics (deduped, lowercased)
+   ├─ scanner ────── keys, mnemonics (deduped, lowercased)
    │                     │
    │                     └─ BIP39 ── PBKDF2 ── BIP32 ──┐
    │                                                   │
@@ -109,7 +115,7 @@ dump.txt
                         worker 1..N ── secp256k1 ── Keccak-256 ── address
                                                        │
                                     dedup by address   │
-                                    skip processed.txt │
+                              skip processed (chain)   │
                                                        ▼
                                    rate limiter ── JSON-RPC eth_getBalance
                                                        │
@@ -119,6 +125,13 @@ dump.txt
 ```
 
 Progress is reported to `stderr` every 500 keys.
+
+## Migrating from 1.0
+
+`processed.txt` changed from `address` to `chain<TAB>address`. Lines without a tab are read
+as `ethereum`, so an existing file keeps working — nothing to recreate. If you ran 1.0 on a
+different chain, those entries will be treated as Ethereum and re-checked once per other
+chain.
 
 ## Build options
 
@@ -152,6 +165,9 @@ Covered:
 - Mnemonic checksum, unknown word and wrong word count rejection
 - Full mnemonic → `m/44'/60'/0'/0/0` → address chain
 - Derivation path determinism
+- Scanner: marker and separator detection, `0x` stripping, case normalization,
+  deduplication, wrong-length rejection, chunk-boundary survival, binary garbage,
+  and streamed-vs-whole-buffer equivalence
 
 ## Project layout
 
@@ -162,13 +178,17 @@ tests/              GoogleTest suites
 cmake/              helper scripts
 ```
 
-Modules: `extractor`, `derive`, `balance_client`, `storage`, plus `bip39`/`bip32`,
+Modules: `scanner`, `derive`, `balance_client`, `storage`, plus `bip39`/`bip32`,
 `keccak`, `sha256`/`sha512`, `rate_limiter` and `pipeline`.
 
 ## Limitations
 
+- Native coin balance only — ERC-20 and other tokens are not checked yet
+- One request per address; JSON-RPC batching is not implemented yet
+- Encrypted formats are not parsed: MetaMask vault JSON and keystore V3 must be decrypted
+  before scanning
 - English wordlist only; no NFKD normalization, so non-ASCII mnemonics are not supported yet
-- Read-only: no transaction building, no nonce checks, no token balances
+- Read-only: no transaction building, no nonce checks
 - `processed.txt` grows without bound and has no compaction
 - `hits.tsv` stores private keys in plaintext — encrypt the directory or move hits out of it
 - Public RPC endpoints rate-limit aggressively and sometimes return stale state; use a
